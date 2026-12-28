@@ -16,6 +16,8 @@
 
 **Live demo:** https://rafixbo.github.io/pixlane/
 
+**Android app:** download the APK from the [latest release](https://github.com/rafixbo/pixlane/releases/latest) — budget phones want `pixlane-*-armeabi-v7a.apk`. It is the same studio, fully offline, saving exports to your Downloads folder. Android 5.0 or newer.
+
 ## Why Pixlane exists
 
 **The problem.** Everyday image chores — shrinking a photo under a form's KB limit, making a thumbnail in five social sizes, stripping GPS data before sharing, generating an app icon set — usually mean uploading personal photos to a stranger's server, hitting a free-tier cap (one popular service stops at 20 images or 5 MB each per session), or installing a heavy desktop suite for a two-minute job. The best local tools are either one-image-at-a-time or command-line libraries aimed at developers.
@@ -75,7 +77,11 @@ npm start
 
 Node 20 or newer. There is nothing to install: Pixlane has **zero dependencies**, so `npm install` is a no-op and the server is a single file.
 
-### Option 3 — Docker
+### Option 3 — Android APK
+
+Grab `pixlane-<version>-armeabi-v7a.apk` (most budget phones), `-arm64-v8a.apk` (newer phones), or `-universal.apk` from the [releases page](https://github.com/rafixbo/pixlane/releases/latest) and install it. Minimum Android 5.0 (API 21). The APK bundles the studio, works with no network, picks photos with the system picker, and saves exports to Downloads. It is debug-signed for direct installation, not a Play Store build. Source: [`android/`](android/).
+
+### Option 4 — Docker
 
 ```bash
 docker run --rm -p 4173:4173 ghcr.io/rafixbo/pixlane:latest

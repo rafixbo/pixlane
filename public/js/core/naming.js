@@ -18,14 +18,15 @@ export function sanitizeFilename(name) {
 }
 export function renderFilename(template, vars = {}) {
   const ext = vars.ext || (vars.format === 'jpeg' ? 'jpg' : vars.format) || '';
+  const pick = (v, fallback) => (v === undefined || v === null ? fallback : v);
   const map = {
-    name: vars.name ?? 'image',
-    w: vars.width ?? '', width: vars.width ?? '',
-    h: vars.height ?? '', height: vars.height ?? '',
-    format: vars.format ?? '', ext,
-    index: vars.index ?? '',
+    name: pick(vars.name, 'image'),
+    w: pick(vars.width, ''), width: pick(vars.width, ''),
+    h: pick(vars.height, ''), height: pick(vars.height, ''),
+    format: pick(vars.format, ''), ext,
+    index: pick(vars.index, ''),
     quality: vars.quality != null ? Math.round(vars.quality <= 1 ? vars.quality * 100 : vars.quality) : '',
-    preset: vars.preset ?? '',
+    preset: pick(vars.preset, ''),
   };
   const rendered = String(template || '{name}.{ext}').replace(/\{(\w+)\}/g, (m, key) =>
     key in map ? String(map[key]) : m);

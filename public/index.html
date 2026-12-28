@@ -51,10 +51,10 @@
         <path d="M40 54l16-15 11 10 9-8 24 13z" class="dz-hills"/>
         <path d="M70 66v10M63 70l7-7 7 7" class="dz-arrow"/>
       </svg>
-      <p><strong>Drop images here</strong></p>
-      <p class="muted">or paste anywhere, drop a folder,<br>or choose files from your device</p>
+      <p><strong>Add your images</strong></p>
+      <p class="muted">Tap to choose photos from your device,<br>or drop / paste them here</p>
       <span class="btn btn-primary btn-small">Choose images</span>
-      <input id="fileInput" type="file" accept="image/*,.svg" multiple hidden>
+      <input id="fileInput" class="visually-hidden" type="file" accept="image/*" multiple>
     </div>
     <button id="loadSamples" class="btn btn-ghost btn-block" type="button">Load sample photos</button>
     <ul id="fileList" class="file-list" aria-label="Queued files"></ul>
@@ -284,7 +284,7 @@
         <div class="row wrap">
           <button id="exportRecipes" class="btn btn-ghost btn-small" type="button">Export recipes JSON</button>
           <button id="importRecipesBtn" class="btn btn-ghost btn-small" type="button">Import recipes JSON</button>
-          <input id="importRecipes" type="file" accept="application/json,.json" hidden>
+          <input id="importRecipes" class="visually-hidden" type="file" accept="application/json,.json">
         </div>
       </div>
     </div>

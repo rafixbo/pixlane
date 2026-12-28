@@ -4,6 +4,33 @@ All notable changes to Pixlane are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Pixlane uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-28
+
+### Fixed
+
+- Mobile layout: the upload box now comes first on phones. Before, an empty
+  preview filled the first screen and "Choose images" sat below the fold,
+  so the studio looked broken on a phone.
+- Blocked storage (in-app browsers, private mode) no longer kills the
+  studio at boot; settings simply stop persisting.
+- Older Android Chrome/WebView fallbacks: file reading without
+  `Blob.arrayBuffer()`, rounded corners without `ctx.roundRect`, no
+  optional-chaining/nullish syntax (Chrome 80 parse floor removed),
+  `vh`/`rgba` fallbacks before `dvh`/`color-mix`, and a file input that
+  Android pickers accept (`accept="image/*"`, not `display:none`).
+- Service worker is network-first with a bumped cache, so fixes actually
+  reach phones instead of a cache-first shell pinning the first version.
+- Working canvas is capped (8192 px / 16.7 MP) so huge phone photos do not
+  crash low-memory tabs; blob download URLs live longer for slow phones.
+
+### Added
+
+- Real Android APK (see `android/`): offline WebView shell with the system
+  photo picker and exports saved to Downloads. Split per ABI
+  (armeabi-v7a first), minimum Android 5.0 (API 21), debug-signed for
+  direct installation. Built and signature-verified in the release
+  workflow.
+
 ## [1.0.0] - 2026-12-28
 
 ### Added

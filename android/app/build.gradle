@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'io.github.rafixbo.pixlane'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'io.github.rafixbo.pixlane'
+        // Android 5.0+. The studio itself feature-detects and falls back,
+        // so older WebViews still get a working (if plainer) app.
+        minSdk 21
+        targetSdk 34
+        versionCode 2
+        versionName '1.0.1'
+    }
+
+    // Split per ABI so budget phones download the smallest APK.
+    // There is no native code; splits only trim the package metadata,
+    // but armeabi-v7a first is the install order our users need.
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'armeabi-v7a', 'arm64-v8a', 'x86_64'
+            universalApk true
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Signed with the debug key so the APK installs directly.
+            // This is a sideload build, not a Play Store build.
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// Bundle the web studio from ../public so the APK works fully offline and
+// can never drift from the demo. Generated assets stay out of git.
+tasks.register('syncWebAssets', Copy) {
+    from '../../public'
+    into 'src/main/assets/www'
+}
+preBuild.dependsOn 'syncWebAssets'

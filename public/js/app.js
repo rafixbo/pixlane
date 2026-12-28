@@ -20,6 +20,46 @@ const els = {};
  'toasts','dropOverlay','presetGrid','recipeGrid','paletteOut','paletteMeta','exifOut','histogram','formatNote'
 ].forEach((id) => { els[id] = $(id); });
 
+/* ---------- compatibility helpers (older Android Chrome / WebView) ---------- */
+/* Storage access itself can throw in in-app browsers and private modes;
+   an unguarded read here used to kill the whole studio before it booted. */
+function storageGet(key) {
+  try { return window.localStorage.getItem(key); } catch (err) { return null; }
+}
+function storageSet(key, value) {
+  try { window.localStorage.setItem(key, value); } catch (err) { /* storage unavailable */ }
+}
+/* Blob arrayBuffer/text readers are missing on older WebViews; FileReader is not. */
+function blobBytes(blob) {
+  if (blob.arrayBuffer) return blob.arrayBuffer().then((b) => new Uint8Array(b));
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result));
+    reader.onerror = () => reject(reader.error || new Error('file could not be read'));
+    reader.readAsArrayBuffer(blob);
+  });
+}
+function blobText(blob) {
+  if (blob.text) return blob.text();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('file could not be read'));
+    reader.readAsText(blob);
+  });
+}
+/* ctx.roundRect landed in Chrome 99; draw the same path by hand when absent. */
+function roundRectPath(ctx, x, y, w, h, r) {
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+  if (ctx.roundRect) { ctx.roundRect(x, y, w, h, radius); return; }
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y); ctx.arcTo(x + w, y, x + w, y + radius, radius);
+  ctx.lineTo(x + w, y + h - radius); ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius);
+  ctx.lineTo(x + radius, y + h); ctx.arcTo(x, y + h, x, y + h - radius, radius);
+  ctx.lineTo(x, y + radius); ctx.arcTo(x, y, x + radius, y, radius);
+  ctx.closePath();
+}
+
 /* ---------- settings state ---------- */
 const FALLBACK = {
   format: 'webp', quality: 82, targetEnabled: false, targetKB: 200, filenameTemplate: '{name}-pixlane',
@@ -33,7 +73,7 @@ let settings = { ...FALLBACK };
 try {
   const base = typeof defaultSettings === 'function' ? defaultSettings() : null;
   if (base && typeof base === 'object') settings = { ...settings, ...normalizeSettings(base) };
-  const saved = JSON.parse(localStorage.getItem('pixlane-settings') || 'null');
+  const saved = JSON.parse(storageGet('pixlane-settings') || 'null');
   if (saved) settings = { ...settings, ...normalizeSettings(saved) };
 } catch { /* fresh start */ }
 
@@ -89,7 +129,7 @@ function persistSettings() {
         background: settings.backgroundColor, filenameTemplate: settings.filenameTemplate,
       }));
     }
-    localStorage.setItem('pixlane-settings', JSON.stringify(toSave));
+    storageSet('pixlane-settings', JSON.stringify(toSave));
   } catch { /* storage unavailable */ }
 }
 
@@ -129,25 +169,40 @@ function extFor(format) {
 function dimsOf(result, fallbackW, fallbackH) {
   if (!result || typeof result !== 'object') return { width: fallbackW, height: fallbackH };
   return {
-    width: Math.max(1, Math.round(num(result.width ?? result.w ?? result.targetWidth, fallbackW))),
-    height: Math.max(1, Math.round(num(result.height ?? result.h ?? result.targetHeight, fallbackH))),
+    width: Math.max(1, Math.round(num(firstOf(result.width, result.w, result.targetWidth), fallbackW))),
+    height: Math.max(1, Math.round(num(firstOf(result.height, result.h, result.targetHeight), fallbackH))),
   };
 }
 function rectOf(result, w, h) {
   if (!result || typeof result !== 'object') return { x: 0, y: 0, width: w, height: h };
   const r = result.crop && typeof result.crop === 'object' ? result.crop : result;
   return {
-    x: Math.max(0, num(r.x ?? r.sx ?? r.left, 0)),
-    y: Math.max(0, num(r.y ?? r.sy ?? r.top, 0)),
-    width: Math.max(1, num(r.width ?? r.w ?? r.sw ?? r.cropWidth, w)),
-    height: Math.max(1, num(r.height ?? r.h ?? r.sh ?? r.cropHeight, h)),
+    x: Math.max(0, num(firstOf(r.x, r.sx, r.left), 0)),
+    y: Math.max(0, num(firstOf(r.y, r.sy, r.top), 0)),
+    width: Math.max(1, num(firstOf(r.width, r.w, r.sw, r.cropWidth), w)),
+    height: Math.max(1, num(firstOf(r.height, r.h, r.sh, r.cropHeight), h)),
   };
 }
-function downloadBlob(blob, name) {
+async function downloadBlob(blob, name) {
+  /* Inside the Android app, blob downloads do nothing in a WebView, so the
+     native shell exposes a save bridge that writes to the Downloads folder. */
+  if (window.PixlaneAndroid && window.PixlaneAndroid.saveFile) {
+    try {
+      const bytes = await blobBytes(blob);
+      let binary = '';
+      const chunk = 32768;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      window.PixlaneAndroid.saveFile(name, blob.type || 'application/octet-stream', btoa(binary));
+      return;
+    } catch (err) { /* fall through to the browser download */ }
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  /* Slow phones and download managers may read the blob late; keep it alive. */
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 async function toBlobResult(result, fallbackName) {
   const value = await result;
@@ -157,6 +212,12 @@ async function toBlobResult(result, fallbackName) {
   if (value && value.blob instanceof Blob) return value.blob;
   if (value && value.data) return toBlobResult(value.data, fallbackName);
   throw new Error(`Could not build ${fallbackName}.`);
+}
+function firstOf() {
+  for (let i = 0; i < arguments.length; i += 1) {
+    if (arguments[i] !== undefined && arguments[i] !== null) return arguments[i];
+  }
+  return undefined;
 }
 function debounce(fn, ms) { let t; return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); }; }
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -174,9 +235,9 @@ const support = { webp: false, avif: false, jpeg: true, png: true };
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   $('themeToggle').setAttribute('aria-pressed', String(theme === 'light'));
-  try { localStorage.setItem('pixlane-theme', theme); } catch { /* ignore */ }
+  storageSet('pixlane-theme', theme);
 }
-applyTheme(localStorage.getItem('pixlane-theme') === 'light' ? 'light' : 'dark');
+applyTheme(storageGet('pixlane-theme') === 'light' ? 'light' : 'dark');
 $('themeToggle').addEventListener('click', () => {
   applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
 });
@@ -221,7 +282,7 @@ async function addFiles(files) {
   if (added) { selectItem(selectedId, false); schedulePreview(); }
 }
 async function makeItem(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await blobBytes(file);
   let format = '';
   try {
     const sniffed = sniffFormat(bytes);
@@ -239,7 +300,7 @@ async function makeItem(file) {
     error: null, svgText: null,
   };
   if (isSvg) {
-    item.svgText = await file.text();
+    item.svgText = await blobText(file);
     try { const d = svgDimensions(item.svgText); Object.assign(item, dimsOf(d, 0, 0)); } catch { /* ignore */ }
   }
   if (!item.width) {
@@ -283,13 +344,13 @@ els.fileInput.addEventListener('change', () => { addFiles(els.fileInput.files); 
   els.dropOverlay.hidden = true; els.dropzone.classList.remove('is-over');
 }));
 document.addEventListener('drop', async (e) => {
-  const items = [...(e.dataTransfer?.items || [])];
+  const items = [...((e.dataTransfer && e.dataTransfer.items) || [])];
   const entries = items.map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
   if (entries.some((en) => en.isDirectory)) {
     const files = [];
     for (const en of entries) await collectEntry(en, files);
     addFiles(files);
-  } else if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
+  } else if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
 });
 async function collectEntry(entry, out) {
   if (entry.isFile) {
@@ -304,7 +365,7 @@ async function collectEntry(entry, out) {
   }
 }
 document.addEventListener('paste', (e) => {
-  const files = [...(e.clipboardData?.files || [])];
+  const files = [...((e.clipboardData && e.clipboardData.files) || [])];
   if (files.length) { e.preventDefault(); addFiles(files); }
 });
 els.clearQueue.addEventListener('click', () => {
@@ -319,12 +380,13 @@ function removeItem(id) {
   const idx = queue.findIndex((i) => i.id === id);
   if (idx < 0) return;
   releaseItem(queue[idx]); queue.splice(idx, 1);
-  if (selectedId === id) selectedId = queue[Math.min(idx, queue.length - 1)]?.id ?? null;
+  if (selectedId === id) { const next = queue[Math.min(idx, queue.length - 1)]; selectedId = next ? next.id : null; }
   renderQueue(); renderStage(); updateStats(); schedulePreview();
 }
 
 /* ---------- sample photos (procedural, no network) ---------- */
 els.loadSamples.addEventListener('click', async () => {
+  try {
   const scenes = [
     ['sample-landscape.png', drawLandscape],
     ['sample-product.png', drawProduct],
@@ -335,10 +397,19 @@ els.loadSamples.addEventListener('click', async () => {
     const c = document.createElement('canvas'); c.width = 1600; c.height = 1067;
     draw(c.getContext('2d'), c.width, c.height);
     const blob = await canvasBlob(c, 'image/png');
-    files.push(new File([blob], name, { type: 'image/png' }));
+    try {
+      files.push(new File([blob], name, { type: 'image/png' }));
+    } catch (err) {
+      /* Very old WebViews lack the File constructor; a named Blob works. */
+      blob.name = name;
+      files.push(blob);
+    }
   }
   addFiles(files);
   toast('Sample photos added — try Process all.', 'success');
+  } catch (err) {
+    toast(`Sample photos failed: ${err.message || err}`, 'error');
+  }
 });
 function drawLandscape(ctx, w, h) {
   const sky = ctx.createLinearGradient(0, 0, 0, h);
@@ -362,9 +433,9 @@ function drawProduct(ctx, w, h) {
   const body = ctx.createLinearGradient(w * .38, 0, w * .62, 0);
   body.addColorStop(0, '#0F766E'); body.addColorStop(.5, '#14B8A6'); body.addColorStop(1, '#0B5A52');
   ctx.fillStyle = body;
-  ctx.beginPath(); ctx.roundRect(w * .42, h * .3, w * .16, h * .47, 36); ctx.fill();
+  ctx.beginPath(); roundRectPath(ctx, w * .42, h * .3, w * .16, h * .47, 36); ctx.fill();
   ctx.fillStyle = '#FF5C39'; ctx.fillRect(w * .42, h * .52, w * .16, h * .07);
-  ctx.fillStyle = '#131B33'; ctx.beginPath(); ctx.roundRect(w * .465, h * .2, w * .07, h * .1, 12); ctx.fill();
+  ctx.fillStyle = '#131B33'; ctx.beginPath(); roundRectPath(ctx, w * .465, h * .2, w * .07, h * .1, 12); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillRect(w * .45, h * .34, 16, h * .38);
   ctx.fillStyle = '#131B33'; ctx.font = `700 ${h * .045}px system-ui`; ctx.textAlign = 'center';
   ctx.fillText('PIXLANE', w / 2, h * .68);
@@ -433,7 +504,19 @@ async function renderCanvas(item, s, scaleFactor = 1) {
   let rotDims = { width: crop.width, height: crop.height };
   try { rotDims = dimsOf(rotatedSize(crop.width, crop.height, rotate), crop.width, crop.height); }
   catch { if (rotate === 90 || rotate === 270) rotDims = { width: crop.height, height: crop.width }; }
-  const out = targetDims(rotDims.width, rotDims.height, s, scaleFactor);
+  let out = targetDims(rotDims.width, rotDims.height, s, scaleFactor);
+  /* Low-memory phones crash the tab on huge canvases (a 48 MP photo is
+     8000x6000). Cap the working canvas; presets and exact sizes under the
+     cap are untouched. */
+  const MAX_DIM = 8192; const MAX_PIXELS = 16777216;
+  const capScale = Math.min(1, MAX_DIM / out.width, MAX_DIM / out.height,
+    Math.sqrt(MAX_PIXELS / (out.width * out.height)));
+  if (capScale < 1) {
+    out = {
+      width: Math.max(1, Math.round(out.width * capScale)),
+      height: Math.max(1, Math.round(out.height * capScale)),
+    };
+  }
   /* Orientation from EXIF is applied by the decoder (imageOrientation);
      orientationTransform is consulted for the record when present. */
   if (item.exif && item.exif.orientation) { try { orientationTransform(item.exif.orientation); } catch { /* ignore */ } }
@@ -449,7 +532,7 @@ async function renderCanvas(item, s, scaleFactor = 1) {
   ctx.save();
   if (radius > 0) {
     ctx.beginPath();
-    ctx.roundRect(border, border, out.width, out.height, Math.min(radius, out.width / 2, out.height / 2));
+    roundRectPath(ctx, border, border, out.width, out.height, Math.min(radius, out.width / 2, out.height / 2));
     ctx.clip();
   }
   if (s.flatten || format === 'jpeg') {
@@ -548,7 +631,7 @@ async function encodeToTarget(item, s, canvas, targetBytes) {
     if (result instanceof Blob) return result;
     if (result && result.data instanceof Blob) return result.data;
     if (result && result.blob instanceof Blob) return result.blob;
-    const q = typeof result === 'number' ? result : num(result?.quality, NaN);
+    const q = typeof result === 'number' ? result : num(result && result.quality, NaN);
     if (Number.isFinite(q)) return encode(q);
   } catch { /* fall back to own search */ }
   let lo = 0.05; let hi = 0.98; let best = await encode(hi);
@@ -623,13 +706,14 @@ function renderQueue() {
         <span role="button" tabindex="0" data-act="remove" aria-label="Remove ${escapeHtml(item.name)}">${ICONS.remove}</span>
       </span>`;
     btn.addEventListener('click', (e) => {
-      const act = e.target.closest('[data-act]')?.dataset.act;
+      const actEl = e.target.closest('[data-act]'); const act = actEl ? actEl.dataset.act : undefined;
       if (act === 'remove') { removeItem(item.id); return; }
       if (act === 'download') { downloadOne(item); return; }
       selectItem(item.id);
     });
     btn.addEventListener('keydown', (e) => {
-      const act = e.target.closest?.('[data-act]')?.dataset.act;
+      const actEl = e.target.closest ? e.target.closest('[data-act]') : null;
+      const act = actEl ? actEl.dataset.act : undefined;
       if (act && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault(); e.stopPropagation();
         if (act === 'remove') removeItem(item.id); else downloadOne(item);
@@ -649,7 +733,7 @@ function renderStage() {
   els.stageEmpty.hidden = Boolean(item);
   els.compare.hidden = !item;
   els.svgTools.hidden = !(item && item.isSvg);
-  const hasGps = Boolean(item?.exif && (item.exif.hasGps || item.exif.hasGPS || item.exif.gps));
+  const hasGps = Boolean(item && item.exif && (item.exif.hasGps || item.exif.hasGPS || item.exif.gps));
   els.gpsBanner.hidden = !hasGps;
   if (!item) { els.infoBar.textContent = 'No image selected.'; return; }
   els.beforeImg.src = item.url;
@@ -757,7 +841,7 @@ function syncControls() {
   for (const [id, key, kind] of bindings) {
     const el = $(id); if (!el) continue;
     if (kind === 'checked') el.checked = Boolean(settings[key]);
-    else el.value = settings[key] ?? '';
+    else el.value = settings[key] === undefined || settings[key] === null ? '' : settings[key];
   }
   document.querySelectorAll('[data-rotate]').forEach((b) => {
     const on = Number(b.dataset.rotate) === num(settings.rotate, 0);
@@ -852,7 +936,7 @@ async function zipAndDownload(files, zipName) {
   try { names = dedupeNames(names); } catch { /* keep names */ }
   const payload = await Promise.all(files.map(async (f, i) => ({
     name: names[i] || f.name,
-    data: f.data instanceof Uint8Array ? f.data : new Uint8Array(await f.data.arrayBuffer()),
+    data: f.data instanceof Uint8Array ? f.data : await blobBytes(f.data),
   })));
   const blob = await toBlobResult(createZip(payload), zipName);
   downloadBlob(blob.type ? blob : new Blob([blob], { type: 'application/zip' }), zipName);
@@ -902,7 +986,7 @@ $('exportIcons').addEventListener('click', async () => {
     });
     files.push({ name: `icon-${size}.png`, data: r.blob });
     if ([16, 24, 32, 48, 64, 128, 256].includes(size)) {
-      icoEntries.push({ size, data: new Uint8Array(await r.blob.arrayBuffer()) });
+      icoEntries.push({ size, data: await blobBytes(r.blob) });
     }
   }
   try {
@@ -1017,13 +1101,13 @@ function drawHistogram(rgba) {
   const channels = [
     ['r', 'rgba(255,92,57,.75)'], ['g', 'rgba(20,184,166,.75)'], ['b', 'rgba(80,130,255,.75)'],
   ].map(([key, color]) => {
-    const arr = hist?.[key] || hist?.[key.toUpperCase()] || (key === 'r' && Array.isArray(hist) ? hist : null);
+    const arr = (hist && hist[key]) || (hist && hist[key.toUpperCase()]) || (key === 'r' && Array.isArray(hist) ? hist : null);
     return arr && arr.length ? { arr: [...arr], color } : null;
   }).filter(Boolean);
   const canvas = els.histogram; const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!channels.length) return;
-  const max = Math.max(...channels.flatMap((c) => c.arr));
+  const max = Math.max.apply(null, channels.reduce((all, c) => all.concat(c.arr), []));
   ctx.globalCompositeOperation = 'lighter';
   for (const { arr, color } of channels) {
     ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(0, canvas.height);
@@ -1088,10 +1172,10 @@ function renderExif() {
 
 /* ---------- recipes ---------- */
 function userRecipes() {
-  try { return JSON.parse(localStorage.getItem('pixlane-recipes') || '[]'); } catch { return []; }
+  try { return JSON.parse(storageGet('pixlane-recipes') || '[]'); } catch (err) { return []; }
 }
 function saveUserRecipes(list) {
-  try { localStorage.setItem('pixlane-recipes', JSON.stringify(list)); } catch { /* ignore */ }
+  storageSet('pixlane-recipes', JSON.stringify(list));
 }
 function applyRecipe(recipe) {
   let full = recipe;
@@ -1137,7 +1221,7 @@ $('importRecipes').addEventListener('change', async () => {
   $('importRecipes').value = '';
   if (!file) return;
   try {
-    const parsed = JSON.parse(await file.text());
+    const parsed = JSON.parse(await blobText(file));
     const incoming = (Array.isArray(parsed) ? parsed : parsed.recipes || [])
       .filter((r) => r && typeof r === 'object' && (r.settings || r.format))
       .map((r, i) => ({
@@ -1158,9 +1242,9 @@ $('importRecipes').addEventListener('change', async () => {
 /* ---------- SVG tools ---------- */
 $('svgOptimize').addEventListener('click', async () => {
   const item = selected();
-  if (!item?.isSvg) return;
+  if (!item || !item.isSvg) return;
   try {
-    const text = item.svgText ?? await item.file.text();
+    const text = item.svgText !== null && item.svgText !== undefined ? item.svgText : await blobText(item.file);
     const result = optimizeSvg(text);
     const optimized = typeof result === 'string' ? result : result.svg || result.data || result.output;
     if (!optimized) throw new Error('optimizer returned nothing');
@@ -1175,7 +1259,7 @@ $('svgOptimize').addEventListener('click', async () => {
 });
 $('svgRasterize').addEventListener('click', async () => {
   const item = selected();
-  if (!item?.isSvg) return;
+  if (!item || !item.isSvg) return;
   try {
     const width = clamp(Math.round(num($('svgWidth').value, 1024)), 16, 8192);
     const ratio = item.width && item.height ? item.height / item.width : 1;
@@ -1195,6 +1279,7 @@ $('svgRasterize').addEventListener('click', async () => {
 /* ---------- batch actions ---------- */
 async function processAll() {
   if (!queue.length) { toast('Add images first.', 'error'); return 0; }
+  toast('Processing on this device — large photos can take a while on slower phones.');
   let done = 0; let failed = 0;
   for (let i = 0; i < queue.length; i += 1) {
     const item = queue[i];
@@ -1240,7 +1325,7 @@ $('copyOutput').addEventListener('click', async () => {
   const item = requireSelected('copy'); if (!item) return;
   try {
     if (!item.outputBlob) await storeOutput(item, await processItem(item));
-    if (!window.ClipboardItem || !navigator.clipboard?.write) throw new Error('unsupported');
+    if (!window.ClipboardItem || !navigator.clipboard || !navigator.clipboard.write) throw new Error('unsupported');
     let blob = item.outputBlob;
     if (blob.type !== 'image/png') {
       /* Most browsers only accept PNG on the clipboard. */

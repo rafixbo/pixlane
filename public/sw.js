@@ -1,5 +1,8 @@
-/* Pixlane service worker — cache-first app shell, relative paths for GitHub Pages. */
-const CACHE = 'pixlane-v1';
+/* Pixlane service worker — network-first app shell with offline fallback.
+   Cache-first here would pin phones to the first version they ever loaded,
+   so fresh code wins whenever the network answers. Relative paths keep it
+   working under the GitHub Pages /pixlane/ subpath. */
+const CACHE = 'pixlane-v2';
 const SHELL = [
   './',
   'index.html',
@@ -43,15 +46,18 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then((cached) => {
+    fetch(event.request).then((response) => {
+      if (response.ok && new URL(event.request.url).origin === self.location.origin) {
+        const copy = response.clone();
+        caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+      }
+      return response;
+    }).catch(() => caches.match(event.request, { ignoreSearch: true }).then((cached) => {
       if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        if (response.ok && new URL(event.request.url).origin === self.location.origin) {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      }).catch(() => caches.match('index.html'));
-    })
+      /* Only page navigations fall back to the shell; a missing script or
+         stylesheet must fail honestly instead of receiving HTML. */
+      if (event.request.mode === 'navigate') return caches.match('index.html');
+      return Response.error();
+    }))
   );
 });
