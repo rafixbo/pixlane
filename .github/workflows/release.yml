@@ -33,10 +33,13 @@ jobs:
           APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
           AAPT="$(ls "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -1)"
           # AGP skips v3 for minSdk 21; re-sign so v1+v2+v3 all verify.
+          keytool -genkeypair -keystore /tmp/pixlane-debug.keystore -storepass android \
+            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Pixlane Debug,O=Pixlane,C=BD" >/dev/null 2>&1
           ZIPALIGN="$(ls "$ANDROID_HOME"/build-tools/*/zipalign | sort -V | tail -1)"
           for apk in android/app/build/outputs/apk/release/*.apk; do
             "$ZIPALIGN" -p -f 4 "$apk" "$apk.aligned"
-            "$APKSIGNER" sign --ks ~/.android/debug.keystore --ks-pass pass:android \
+            "$APKSIGNER" sign --ks /tmp/pixlane-debug.keystore --ks-pass pass:android \
               --ks-key-alias androiddebugkey --key-pass pass:android \
               --min-sdk-version 21 --v1-signing-enabled true \
               --v2-signing-enabled true --v3-signing-enabled true \
