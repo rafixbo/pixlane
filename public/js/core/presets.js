@@ -1,0 +1,50 @@
+// Social sizes, icon sizes and one-click recipes.
+export const SOCIAL_PRESETS = [
+  { id: 'open-graph', name: 'Open Graph', width: 1200, height: 630, group: 'Web', note: 'Link preview card for websites' },
+  { id: 'x-post', name: 'X Post', width: 1600, height: 900, group: 'X', note: 'In-stream photo, 16:9' },
+  { id: 'x-header', name: 'X Header', width: 1500, height: 500, group: 'X', note: 'Profile banner, 3:1' },
+  { id: 'instagram-post', name: 'Instagram Post', width: 1080, height: 1080, group: 'Instagram', note: 'Square feed post' },
+  { id: 'instagram-portrait', name: 'Instagram Portrait', width: 1080, height: 1350, group: 'Instagram', note: '4:5 feed post, takes the most screen' },
+  { id: 'instagram-story', name: 'Instagram Story / Reel', width: 1080, height: 1920, group: 'Instagram', note: 'Full-screen 9:16' },
+  { id: 'youtube-thumbnail', name: 'YouTube Thumbnail', width: 1280, height: 720, group: 'YouTube', note: 'Video thumbnail, 16:9' },
+  { id: 'youtube-banner', name: 'YouTube Banner', width: 2560, height: 1440, group: 'YouTube', note: 'Channel art; keep text in the safe area' },
+  { id: 'linkedin-post', name: 'LinkedIn Post', width: 1200, height: 627, group: 'LinkedIn', note: 'Feed image' },
+  { id: 'facebook-post', name: 'Facebook Post', width: 1200, height: 630, group: 'Facebook', note: 'Feed / link image' },
+  { id: 'whatsapp-dp', name: 'WhatsApp DP', width: 640, height: 640, group: 'WhatsApp', note: 'Profile photo' },
+  { id: 'pinterest-pin', name: 'Pinterest Pin', width: 1000, height: 1500, group: 'Pinterest', note: 'Standard pin, 2:3' },
+  { id: 'tiktok', name: 'TikTok', width: 1080, height: 1920, group: 'TikTok', note: 'Full-screen 9:16 cover' },
+  { id: 'discord-banner', name: 'Discord Banner', width: 960, height: 540, group: 'Discord', note: 'Server / profile banner' },
+  { id: 'facebook-cover', name: 'Facebook Cover', width: 1640, height: 924, group: 'Facebook', note: 'Page cover photo' },
+  { id: 'linkedin-banner', name: 'LinkedIn Banner', width: 1584, height: 396, group: 'LinkedIn', note: 'Profile background, 4:1' },
+];
+export const ICON_SIZES = [
+  { size: 16, purpose: 'favicon' },
+  { size: 32, purpose: 'favicon' },
+  { size: 48, purpose: 'favicon' },
+  { size: 64, purpose: 'favicon' },
+  { size: 128, purpose: 'app-icon' },
+  { size: 180, purpose: 'apple-touch-icon' },
+  { size: 192, purpose: 'android-chrome' },
+  { size: 512, purpose: 'android-chrome' },
+  { size: 512, purpose: 'maskable' },
+];
+export const RECIPES = [
+  { id: 'web-hero', name: 'Web Hero', description: 'Wide hero image for a landing page, modern format, metadata stripped.',
+    settings: { format: 'webp', quality: 0.82, resizeMode: 'max', maxWidth: 1920, maxHeight: 1080, stripMetadata: true, filenameTemplate: '{name}-hero-{w}x{h}.{ext}' } },
+  { id: 'form-photo-100kb', name: 'Form Photo (under 100 KB)', description: 'Passport-style photo squeezed under 100 KB for admission and job forms.',
+    settings: { format: 'jpeg', quality: 0.8, targetKb: 100, resizeMode: 'exact', exactWidth: 600, exactHeight: 600, background: '#ffffff', stripMetadata: true, filenameTemplate: '{name}-photo.{ext}' } },
+  { id: 'product-listing', name: 'Product Listing', description: 'Square product photo on white, ready for a shop or marketplace.',
+    settings: { format: 'jpeg', quality: 0.88, resizeMode: 'exact', exactWidth: 1200, exactHeight: 1200, background: '#ffffff', stripMetadata: true, filenameTemplate: '{name}-product-{index}.{ext}' } },
+  { id: 'whatsapp-share', name: 'WhatsApp Share', description: 'Small, fast image that survives slow mobile data.',
+    settings: { format: 'jpeg', quality: 0.75, targetKb: 300, resizeMode: 'max', maxWidth: 1280, maxHeight: 1280, stripMetadata: true, filenameTemplate: '{name}-wa.{ext}' } },
+  { id: 'social-pack', name: 'Social Pack', description: 'One image sized for link previews and feeds everywhere.',
+    settings: { format: 'jpeg', quality: 0.85, resizeMode: 'preset', presetId: 'open-graph', stripMetadata: true, filenameTemplate: '{name}-{preset}.{ext}' } },
+  { id: 'icon-pack', name: 'Icon Pack', description: 'Crisp PNG icon at 512 px, ready to fan out into favicons.',
+    settings: { format: 'png', quality: 1, resizeMode: 'exact', exactWidth: 512, exactHeight: 512, stripMetadata: true, filenameTemplate: 'icon-{w}x{h}.{ext}' } },
+  { id: 'avatar', name: 'Avatar', description: 'Round-friendly square avatar with soft corners.',
+    settings: { format: 'png', quality: 1, resizeMode: 'exact', exactWidth: 512, exactHeight: 512, cornerRadius: 256, stripMetadata: true, filenameTemplate: '{name}-avatar.{ext}' } },
+  { id: 'blog-inline', name: 'Blog Inline', description: 'Readable in-article image, balanced size and sharpness.',
+    settings: { format: 'webp', quality: 0.8, resizeMode: 'max', maxWidth: 1200, maxHeight: 1200, stripMetadata: true, filenameTemplate: '{name}-{w}x{h}.{ext}' } },
+];
+export function getSocialPreset(id) { return SOCIAL_PRESETS.find((p) => p.id === id) || null; }
+export function getRecipe(id) { return RECIPES.find((r) => r.id === id) || null; }
